@@ -1,0 +1,52 @@
+name: Build unsigned iOS IPA
+
+on:
+  push:
+    branches: [ci/ios-unsigned-build]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build app (no code signing)
+        working-directory: IOS
+        run: |
+          xcodebuild -project FlorkOfStickers.xcodeproj \
+            -target FlorkOfStickers \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            IPHONEOS_DEPLOYMENT_TARGET=12.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        working-directory: IOS
+        run: |
+          ls -R build/Release-iphoneos | head -50
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/FlorkOfStickers.app Payload/
+          zip -qry FlorkOfStickers-unsigned.ipa Payload
+          ls -la FlorkOfStickers-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlorkOfStickers-unsigned-ipa
+          path: IOS/FlorkOfStickers-unsigned.ipa
+
+      - name: Publish to prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-unsigned-build --yes --cleanup-tag || true
+          gh release create ios-unsigned-build IOS/FlorkOfStickers-unsigned.ipa \
+            --target "${{ github.sha }}" --prerelease \
+            --title "Unsigned iOS IPA" --notes "Unsigned build from ${{ github.sha }}"
